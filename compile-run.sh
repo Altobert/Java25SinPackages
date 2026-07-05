@@ -19,31 +19,68 @@ else
   echo "Usando JDK 25 local: $JAVA25_HOME"
 fi
 
-DEFAULT_CAP_DIR="cap03"
-CAP_DIR="${1:-$DEFAULT_CAP_DIR}"
+DEFAULT_SRC_DIR="cap03"
+SRC_DIR="${1:-$DEFAULT_SRC_DIR}"
 MAIN_CLASS="${2:-}"
 
-if [[ "$CAP_DIR" != cap* ]]; then
-  MAIN_CLASS="$CAP_DIR"
-  CAP_DIR="$DEFAULT_CAP_DIR"
+if [[ ! -d "$SRC_DIR" ]]; then
+  MAIN_CLASS="$SRC_DIR"
+  SRC_DIR="$DEFAULT_SRC_DIR"
 fi
 
-if ! compgen -G "$CAP_DIR/*.java" > /dev/null; then
-  echo "No se encontraron archivos .java en $CAP_DIR"
-  echo "Uso: ./compile-run.sh [capXX] [NombreClaseConMain]"
+if ! compgen -G "$SRC_DIR/*.java" > /dev/null; then
+  echo "No se encontraron archivos .java en $SRC_DIR"
+  echo "Uso: ./compile-run.sh [carpeta-fuentes] [NombreClaseConMain]"
   exit 1
 fi
+
+SOURCE_DIRS=()
+for dir in */; do
+  dir="${dir%/}"
+  [[ "$dir" == "bin" || "$dir" == "capitulos" ]] && continue
+  if ! compgen -G "$dir/*.java" > /dev/null; then
+    continue
+  fi
+
+  SOURCE_DIRS+=("$dir")
+done
+
+if [[ ${#SOURCE_DIRS[@]} -eq 0 ]]; then
+  echo "No se encontraron carpetas fuente con archivos .java"
+  exit 1
+fi
+
+COMPILE_DIRS=()
+
+add_compile_dir() {
+  local dir="$1"
+  local current
+
+  for current in "${COMPILE_DIRS[@]-}"; do
+    if [[ "$current" == "$dir" ]]; then
+      return
+    fi
+  done
+
+  if compgen -G "$dir/*.java" > /dev/null; then
+    local dep
+    while IFS= read -r dep; do
+      if [[ -n "$dep" && -d "$dep" ]] && compgen -G "$dep/*.java" > /dev/null; then
+        add_compile_dir "$dep"
+      fi
+    done < <(sed -n 's/^import[[:space:]]\+\([[:alnum:]_][[:alnum:]_]*\)\..*/\1/p' "$dir"/*.java | sort -u)
+  fi
+
+  COMPILE_DIRS+=("$dir")
+}
+
+add_compile_dir "$SRC_DIR"
 
 BIN_ROOT="$PWD/bin"
 mkdir -p "$BIN_ROOT"
 
 echo "Compilando proyecto completo..."
-for dir in cap*; do
-  [[ -d "$dir" ]] || continue
-  if ! compgen -G "$dir/*.java" > /dev/null; then
-    continue
-  fi
-
+for dir in "${COMPILE_DIRS[@]}"; do
   out_dir="$BIN_ROOT/$dir"
   mkdir -p "$out_dir"
   "$JAVAC_CMD" "${JAVAC_FLAGS[@]}" -d "$out_dir" "$dir"/*.java
@@ -52,7 +89,8 @@ done
 echo "Compilacion exitosa."
 
 BIN_CP=""
-for d in "$BIN_ROOT"/cap*; do
+for dir in "${COMPILE_DIRS[@]}"; do
+  d="$BIN_ROOT/$dir"
   [[ -d "$d" ]] || continue
   if [[ -n "$BIN_CP" ]]; then
     BIN_CP="$BIN_CP:$d"
@@ -81,9 +119,14 @@ to_run_class() {
   fi
 }
 
+has_main_method() {
+  local java_file="$1"
+  grep -Eq '(^|[[:space:]])(public[[:space:]]+static[[:space:]]+)?void[[:space:]]+main[[:space:]]*\(' "$java_file"
+}
+
 if [[ -z "$MAIN_CLASS" ]]; then
-  for f in "$CAP_DIR"/*.java; do
-    if grep -q "public static void main" "$f"; then
+  for f in "$SRC_DIR"/*.java; do
+    if has_main_method "$f"; then
       MAIN_CLASS="$(basename "$f" .java)"
       break
     fi
@@ -91,13 +134,18 @@ if [[ -z "$MAIN_CLASS" ]]; then
 fi
 
 if [[ -z "$MAIN_CLASS" ]]; then
-  echo "No se encontro clase con metodo main en $CAP_DIR"
+  echo "No se encontro clase con metodo main en $SRC_DIR"
   exit 0
 fi
 
 RUN_CLASS="$MAIN_CLASS"
-if [[ "$MAIN_CLASS" != *.* ]] && [[ -f "$CAP_DIR/$MAIN_CLASS.java" ]]; then
-  RUN_CLASS="$(to_run_class "$CAP_DIR/$MAIN_CLASS.java")"
+if [[ "$MAIN_CLASS" != *.* ]] && [[ -f "$SRC_DIR/$MAIN_CLASS.java" ]]; then
+  if ! has_main_method "$SRC_DIR/$MAIN_CLASS.java"; then
+    echo "La clase $MAIN_CLASS se ha compilado, pero no tiene metodo main."
+    exit 0
+  fi
+
+  RUN_CLASS="$(to_run_class "$SRC_DIR/$MAIN_CLASS.java")"
 fi
 
 echo "Ejecutando $RUN_CLASS..."
