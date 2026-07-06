@@ -12,3 +12,4 @@ Listado de capítulos generados a partir de `documentacion-cap-java25.md`:
 - [capitulos/08-Implementing-Multithreading.md](capitulos/08-Implementing-Multithreading.md)
 - [capitulos/09-Performing-Input-and-Output.md](capitulos/09-Performing-Input-and-Output.md)
 - [capitulos/10-Developing-Localization-Support.md](capitulos/10-Developing-Localization-Support.md)
+- [capitulos/11-Ejercicios-Practica.md](capitulos/11-Ejercicios-Practica.md)
